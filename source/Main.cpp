@@ -116,10 +116,7 @@ static void HandleQuickClaimHotkey() {
                     for (int g = 0; g < 10; ++g) {
                         densities[g] = (g == 1) ? 40 : 0; // 1 = Grove Street
                     }
-                    short zoneIndex = static_cast<short>(info - reinterpret_cast<CZoneInfo *>(CTheZones::ZoneInfoArray));
-                    if (zoneIndex >= 0 && zoneIndex < 1300) {
-                        CTheZones::SetZoneRadarColours(zoneIndex, 1, 25, 175, 25);
-                    }
+                    CTheZones::SetZoneRadarColours(zone->m_nZoneExtraIndexInfo, 1, 25, 175, 25);
                     CHud::SetHelpMessage("Territorio recuperado para Grove Street.", true, false, false);
                 } else {
                     CHud::SetHelpMessage("Esta zona no pertenece a ninguna banda.", true, false, false);
