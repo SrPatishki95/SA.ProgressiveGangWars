@@ -6,15 +6,88 @@
 #include "CMenuManager.h"
 #include "CTimer.h"
 #include "CCutsceneMgr.h"
+#include "CCheat.h"
 #include "CTheZones.h"
 #include "CZone.h"
+#include "CPools.h"
 #include "CHud.h"
+#include <cmath>
 #include <windows.h>
 
 using namespace plugin;
 
 static bool gWeForcedActive = false;
+static bool gWeEnabledRecruitCheat = false;
 static bool gF11Down = false;
+
+static bool IsGroveStreetHomie(CPed *ped) {
+    if (!ped || !ped->IsAlive() || ped->IsPlayer())
+        return false;
+
+    if (ped->m_nPedType == PED_TYPE_GANG2)
+        return true;
+
+    short m = ped->m_nModelIndex;
+    return (m == 105 || m == 106 || m == 107);
+}
+
+// Activa temporalmente CHEAT_WANNA_BE_IN_MY_GANG (SJMAHPE) SOLO mientras apuntas a un homie de verde
+static void HandleNativeRecruitHelper() {
+    CPlayerPed *player = FindPlayerPed();
+    if (!player || !player->IsAlive()) {
+        if (gWeEnabledRecruitCheat) {
+            CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG] = false;
+            gWeEnabledRecruitCheat = false;
+        }
+        return;
+    }
+
+    bool isAiming = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+    bool aimingAtGrove = false;
+
+    if (isAiming && CPools::ms_pPedPool) {
+        CVector playerPos = player->GetPosition();
+        float rot = player->GetHeading();
+        float fwdX = -sinf(rot);
+        float fwdY = cosf(rot);
+
+        CPed *bestPed = nullptr;
+        float bestScore = -1.0f;
+
+        for (int i = 0; i < CPools::ms_pPedPool->m_nSize; ++i) {
+            CPed *ped = CPools::ms_pPedPool->GetAt(i);
+            if (!ped || !ped->IsAlive() || ped->IsPlayer()) continue;
+
+            CVector diff = ped->GetPosition() - playerPos;
+            float dist = diff.Magnitude();
+            if (dist > 14.0f || dist < 0.1f) continue;
+
+            float dot = (diff.x * fwdX + diff.y * fwdY) / dist;
+            if (dot > 0.5f && dot > bestScore) {
+                bestScore = dot;
+                bestPed = ped;
+            }
+        }
+
+        if (bestPed && IsGroveStreetHomie(bestPed)) {
+            aimingAtGrove = true;
+            bestPed->m_nCreatedBy = 1; // Asegurar que sea reclutable como peaton de calle
+            bestPed->m_nPedType = PED_TYPE_GANG2;
+        }
+    }
+
+    if (aimingAtGrove) {
+        if (!CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG]) {
+            CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG] = true;
+            gWeEnabledRecruitCheat = true;
+        }
+    } else {
+        if (gWeEnabledRecruitCheat) {
+            CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG] = false;
+            gWeEnabledRecruitCheat = false;
+        }
+    }
+}
 
 // Tecla rapida F11 para recuperar territorios perdidos instantaneamente
 static void HandleQuickClaimHotkey() {
@@ -63,6 +136,10 @@ public:
     ProgressiveGangWarsPlugin() {
         Events::gameProcessEvent += [] {
             if (FrontEndMenuManager.m_bMenuActive || CTimer::m_UserPause || CCutsceneMgr::ms_running) {
+                if (gWeEnabledRecruitCheat) {
+                    CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG] = false;
+                    gWeEnabledRecruitCheat = false;
+                }
                 return;
             }
 
@@ -70,6 +147,10 @@ public:
                 if (gWeForcedActive) {
                     CGangWars::bGangWarsActive = false;
                     gWeForcedActive = false;
+                }
+                if (gWeEnabledRecruitCheat) {
+                    CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG] = false;
+                    gWeEnabledRecruitCheat = false;
                 }
                 return;
             }
@@ -104,7 +185,8 @@ public:
                 CGangWars::TimeTillNextAttack = 60000.0f;
             }
 
-            // 3. TECLA F11 PARA RECUPERAR BARRIOS
+            // 3. RECLUTAMIENTO NATIVO AUTOMATICO Y TECLA F11
+            HandleNativeRecruitHelper();
             HandleQuickClaimHotkey();
         };
     }
