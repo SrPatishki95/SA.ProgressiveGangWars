@@ -83,7 +83,7 @@ static void HandleGangRecruitment() {
                 if (closestHomie) {
                     closestHomie->m_nCreatedBy = 1;
                     closestHomie->m_nPedType = PED_TYPE_GANG2;
-                    playerGroup.m_groupMembership.AddMember(closestHomie);
+                    playerGroup.m_groupMembership.AddFollower(closestHomie);
                 }
             }
         }
