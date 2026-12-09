@@ -44,6 +44,8 @@ jobs:
           if (Test-Path "D:\plugin-sdk\output\lib\plugin_sa.lib") {
             Copy-Item "D:\plugin-sdk\output\lib\plugin_sa.lib" "D:\plugin-sdk\output\lib\plugin.lib" -Force
           }
+          Write-Host "=== LISTA DE CHEATS EN CCheat.h ==="
+          Get-Content "D:\plugin-sdk\Plugin_SA\game_sa\CCheat.h"
 
       - name: Build Mod ASI
         env:
