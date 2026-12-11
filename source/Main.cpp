@@ -11,8 +11,7 @@
 #include "CZone.h"
 #include "CPools.h"
 #include "CPedGroups.h"
-#include "CPickups.h"
-#include "CPickup.h"
+#include "CStreaming.h"
 #include "CHud.h"
 #include <cmath>
 #include <windows.h>
@@ -22,6 +21,7 @@ using namespace plugin;
 static bool gWeForcedActive = false;
 static bool gWeEnabledRecruitCheat = false;
 static bool gF11Down = false;
+static bool gAkModelLoaded = false;
 
 static bool IsGroveStreetHomie(CPed *ped) {
     if (!ped || !ped->IsAlive() || ped->IsPlayer())
@@ -32,36 +32,6 @@ static bool IsGroveStreetHomie(CPed *ped) {
 
     short m = ped->m_nModelIndex;
     return (m == 105 || m == 106 || m == 107);
-}
-
-// Ranking de armas para que solo cambien por una estrictamente mejor
-static int GetWeaponTier(int weaponId) {
-    switch (weaponId) {
-    case 0: // Puno
-        return 0;
-    case 1: case 2: case 3: case 4: case 5: case 6: case 7: case 8: case 9: // Cuerpo a cuerpo
-        return 1;
-    case 22: // Pistola 9mm
-        return 2;
-    case 23: // Silenciada
-        return 3;
-    case 28: // Micro Uzi
-    case 32: // Tec-9
-        return 4;
-    case 24: // Desert Eagle
-    case 25: // Escopeta comun
-    case 26: // Escopeta recortada
-        return 5;
-    case 29: // MP5
-    case 27: // SPAS-12
-    case 33: // Rifle de caza
-        return 6;
-    case 30: // AK-47
-    case 31: // M4
-        return 7;
-    default:
-        return -1; // Ignorar explosivos, lanzacohetes y armas raras
-    }
 }
 
 // Activa temporalmente CHEAT_WANNA_BE_IN_MY_GANG (SJMAHPE) SOLO mientras apuntas a un homie de verde
@@ -122,84 +92,74 @@ static void HandleNativeRecruitHelper() {
     }
 }
 
-// Looting tactico + Agachado en tiroteos para los homies de tu escuadron
-static void HandleTacticalHomies() {
+// Fuerza AK-47 para todos los homies de Grove a pie + agachado tactico en tu escuadron
+static void HandleHomiesGearAndTactics() {
     CPlayerPed *player = FindPlayerPed();
     if (!player || !player->IsAlive() || !player->m_pPlayerData || !CPools::ms_pPedPool)
         return;
 
-    int groupId = player->m_pPlayerData->m_nPlayerGroup;
-    if (groupId < 0 || groupId >= 8 || !CPedGroups::ms_activeGroups[groupId])
-        return;
+    // Asegurar que el modelo 3D de la AK-47 (355) este cargado en memoria
+    if (!gAkModelLoaded) {
+        CStreaming::RequestModel(355, 2);
+        CStreaming::LoadAllRequestedModels(false);
+        gAkModelLoaded = true;
+    }
 
-    CPedGroup &playerGroup = CPedGroups::ms_groups[groupId];
+    int groupId = player->m_pPlayerData->m_nPlayerGroup;
+    bool groupActive = (groupId >= 0 && groupId < 8 && CPedGroups::ms_activeGroups[groupId]);
     CVector playerPos = player->GetPosition();
     bool playerInCar = player->bInVehicle;
 
     for (int i = 0; i < CPools::ms_pPedPool->m_nSize; ++i) {
         CPed *homie = CPools::ms_pPedPool->GetAt(i);
-        if (!homie || !homie->IsAlive() || homie->IsPlayer()) continue;
-        if (!playerGroup.m_groupMembership.IsMember(homie)) continue;
-        if (homie->bInVehicle) continue;
+        if (!IsGroveStreetHomie(homie)) continue;
 
-        CVector homiePos = homie->GetPosition();
-        float dxP = homiePos.x - playerPos.x;
-        float dyP = homiePos.y - playerPos.y;
-        float distToPlayerSq = dxP * dxP + dyP * dyP;
+        // 1. FORZAR AK-47 (30) cuando estan a pie
+        if (!homie->bInVehicle) {
+            CWeapon *curWep = homie->GetWeapon();
+            int curWepId = curWep ? static_cast<int>(curWep->m_eWeaponType) : 0;
 
-        // 1. LOOTING TACTICO (Radio de 4 metros sobre armas tiradas por enemigos)
-        CWeapon *curWep = homie->GetWeapon();
-        int curWepId = curWep ? static_cast<int>(curWep->m_eWeaponType) : 0;
-        int curTier = GetWeaponTier(curWepId);
-        if (curTier < 0) curTier = 0;
-
-        for (unsigned int p = 0; p < 620; ++p) {
-            CPickup &pickup = CPickups::aPickUps[p];
-            if (pickup.m_nPickupType != PICKUP_ONCE &&
-                pickup.m_nPickupType != PICKUP_ONCE_TIMEOUT &&
-                pickup.m_nPickupType != PICKUP_ONCE_TIMEOUT_SLOW) {
-                continue;
-            }
-            if (pickup.m_nFlags.bDisabled) continue;
-
-            int dropWepId = CPickups::WeaponForModel(pickup.m_nModelIndex);
-            int dropTier = GetWeaponTier(dropWepId);
-            if (dropTier <= curTier) continue;
-
-            CVector pPos = pickup.GetPosn();
-            float dx = homiePos.x - pPos.x;
-            float dy = homiePos.y - pPos.y;
-            float dz = homiePos.z - pPos.z;
-            if ((dx * dx + dy * dy + dz * dz) <= (4.0f * 4.0f)) {
-                eWeaponType newWep = static_cast<eWeaponType>(dropWepId);
-                homie->GiveWeapon(newWep, 500, false);
-                homie->SetCurrentWeapon(newWep);
-                pickup.Remove();
-                curTier = dropTier;
-                break;
-            }
-        }
-
-        // 2. AGACHARSE EN COMBATE (Tarea secundaria nativa)
-        if (homie->m_pIntelligence) {
-            homie->bNotAllowedToDuck = false;
-            homie->bCrouchWhenShooting = true;
-
-            bool isFightingWithGun = (homie->bFiringWeapon || homie->bIsAimingGun || homie->m_pIntelligence->GetTaskUseGun() != nullptr);
-            bool shouldStandUp = playerInCar || distToPlayerSq > (18.0f * 18.0f);
-
-            if (shouldStandUp) {
-                if (homie->bIsDucking) {
-                    homie->m_pIntelligence->ClearTaskDuckSecondary();
+            if (curWepId != 30) {
+                if (curWepId == 22) {
+                    homie->ClearWeapon(static_cast<eWeaponType>(22)); // Sacar la 9mm del truco
                 }
-            } else if (isFightingWithGun) {
-                if (!homie->bIsDucking) {
-                    homie->m_pIntelligence->SetTaskDuckSecondary(2500);
+                eWeaponType ak47 = static_cast<eWeaponType>(30);
+                homie->GiveWeapon(ak47, 500, false);
+                homie->SetCurrentWeapon(ak47);
+
+                // Reiniciar tarea de disparo si ya estaba apuntando con otra arma
+                if (homie->m_pIntelligence && homie->m_pIntelligence->GetTaskUseGun()) {
+                    homie->m_pIntelligence->ClearTasks(true, false);
                 }
             }
         }
-    }
-}
+
+        // 2. INMUNIDAD A ATROPELLOS + AGACHADO TACTICO (solo para los homies de tu escuadron)
+     bool inSquad = groupActive && CPedGroups::ms_groups[groupId].m_groupMembership.IsMember(homie);
+     homie->m_nPhysicalFlags.bCollisionProof = inSquad;
+
+     if (inSquad && !homie->bInVehicle && homie->m_pIntelligence) {
+         CVector homiePos = homie->GetPosition();
+         float dxP = homiePos.x - playerPos.x;
+         float dyP = homiePos.y - playerPos.y;
+         float distToPlayerSq = dxP * dxP + dyP * dyP;
+
+         homie->bNotAllowedToDuck = false;
+         homie->bCrouchWhenShooting = true;
+
+         bool isFightingWithGun = (homie->bFiringWeapon || homie->bIsAimingGun || homie->m_pIntelligence->GetTaskUseGun() != nullptr);
+         bool shouldStandUp = playerInCar || distToPlayerSq > (18.0f * 18.0f);
+
+         if (shouldStandUp) {
+             if (homie->bIsDucking) {
+                 homie->m_pIntelligence->ClearTaskDuckSecondary();
+             }
+         } else if (isFightingWithGun) {
+             if (!homie->bIsDucking) {
+                 homie->m_pIntelligence->SetTaskDuckSecondary(2500);
+             }
+         }
+     }
 
 // Tecla rapida F11 para recuperar territorios perdidos
 static void HandleQuickClaimHotkey() {
@@ -246,6 +206,10 @@ static void HandleQuickClaimHotkey() {
 class ProgressiveGangWarsPlugin {
 public:
     ProgressiveGangWarsPlugin() {
+        Events::initGameEvent += [] {
+            gAkModelLoaded = false;
+        };
+
         Events::gameProcessEvent += [] {
             if (FrontEndMenuManager.m_bMenuActive || CTimer::m_UserPause || CCutsceneMgr::ms_running) {
                 if (gWeEnabledRecruitCheat) {
@@ -297,9 +261,9 @@ public:
                 CGangWars::TimeTillNextAttack = 60000.0f;
             }
 
-            // 3. RECLUTAMIENTO, TACTICA DE HOMIES Y F11
+            // 3. RECLUTAMIENTO, AK-47 PARA GROVE + AGACHADO Y F11
             HandleNativeRecruitHelper();
-            HandleTacticalHomies();
+            HandleHomiesGearAndTactics();
             HandleQuickClaimHotkey();
         };
     }
