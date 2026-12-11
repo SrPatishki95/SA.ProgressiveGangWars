@@ -92,13 +92,12 @@ static void HandleNativeRecruitHelper() {
     }
 }
 
-// Fuerza AK-47 para todos los homies de Grove a pie + agachado tactico en tu escuadron
+// Fuerza AK-47 para Grove + Inmunidad a atropellos y agachado tactico en tu escuadron
 static void HandleHomiesGearAndTactics() {
     CPlayerPed *player = FindPlayerPed();
     if (!player || !player->IsAlive() || !player->m_pPlayerData || !CPools::ms_pPedPool)
         return;
 
-    // Asegurar que el modelo 3D de la AK-47 (355) este cargado en memoria
     if (!gAkModelLoaded) {
         CStreaming::RequestModel(355, 2);
         CStreaming::LoadAllRequestedModels(false);
@@ -121,13 +120,12 @@ static void HandleHomiesGearAndTactics() {
 
             if (curWepId != 30) {
                 if (curWepId == 22) {
-                    homie->ClearWeapon(static_cast<eWeaponType>(22)); // Sacar la 9mm del truco
+                    homie->ClearWeapon(static_cast<eWeaponType>(22));
                 }
                 eWeaponType ak47 = static_cast<eWeaponType>(30);
                 homie->GiveWeapon(ak47, 500, false);
                 homie->SetCurrentWeapon(ak47);
 
-                // Reiniciar tarea de disparo si ya estaba apuntando con otra arma
                 if (homie->m_pIntelligence && homie->m_pIntelligence->GetTaskUseGun()) {
                     homie->m_pIntelligence->ClearTasks(true, false);
                 }
@@ -135,31 +133,33 @@ static void HandleHomiesGearAndTactics() {
         }
 
         // 2. INMUNIDAD A ATROPELLOS + AGACHADO TACTICO (solo para los homies de tu escuadron)
-     bool inSquad = groupActive && CPedGroups::ms_groups[groupId].m_groupMembership.IsMember(homie);
-     homie->m_nPhysicalFlags.bCollisionProof = inSquad;
+        bool inSquad = groupActive && CPedGroups::ms_groups[groupId].m_groupMembership.IsMember(homie);
+        homie->bCollisionProof = inSquad;
 
-     if (inSquad && !homie->bInVehicle && homie->m_pIntelligence) {
-         CVector homiePos = homie->GetPosition();
-         float dxP = homiePos.x - playerPos.x;
-         float dyP = homiePos.y - playerPos.y;
-         float distToPlayerSq = dxP * dxP + dyP * dyP;
+        if (inSquad && !homie->bInVehicle && homie->m_pIntelligence) {
+            CVector homiePos = homie->GetPosition();
+            float dxP = homiePos.x - playerPos.x;
+            float dyP = homiePos.y - playerPos.y;
+            float distToPlayerSq = dxP * dxP + dyP * dyP;
 
-         homie->bNotAllowedToDuck = false;
-         homie->bCrouchWhenShooting = true;
+            homie->bNotAllowedToDuck = false;
+            homie->bCrouchWhenShooting = true;
 
-         bool isFightingWithGun = (homie->bFiringWeapon || homie->bIsAimingGun || homie->m_pIntelligence->GetTaskUseGun() != nullptr);
-         bool shouldStandUp = playerInCar || distToPlayerSq > (18.0f * 18.0f);
+            bool isFightingWithGun = (homie->bFiringWeapon || homie->bIsAimingGun || homie->m_pIntelligence->GetTaskUseGun() != nullptr);
+            bool shouldStandUp = playerInCar || distToPlayerSq > (18.0f * 18.0f);
 
-         if (shouldStandUp) {
-             if (homie->bIsDucking) {
-                 homie->m_pIntelligence->ClearTaskDuckSecondary();
-             }
-         } else if (isFightingWithGun) {
-             if (!homie->bIsDucking) {
-                 homie->m_pIntelligence->SetTaskDuckSecondary(2500);
-             }
-         }
-     }
+            if (shouldStandUp) {
+                if (homie->bIsDucking) {
+                    homie->m_pIntelligence->ClearTaskDuckSecondary();
+                }
+            } else if (isFightingWithGun) {
+                if (!homie->bIsDucking) {
+                    homie->m_pIntelligence->SetTaskDuckSecondary(2500);
+                }
+            }
+        }
+    }
+}
 
 // Tecla rapida F11 para recuperar territorios perdidos
 static void HandleQuickClaimHotkey() {
@@ -261,7 +261,7 @@ public:
                 CGangWars::TimeTillNextAttack = 60000.0f;
             }
 
-            // 3. RECLUTAMIENTO, AK-47 PARA GROVE + AGACHADO Y F11
+            // 3. RECLUTAMIENTO, AK-47 + ANTI-ATROPELLOS + AGACHADO Y F11
             HandleNativeRecruitHelper();
             HandleHomiesGearAndTactics();
             HandleQuickClaimHotkey();
