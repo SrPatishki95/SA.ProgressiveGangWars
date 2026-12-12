@@ -70,24 +70,35 @@ static void HandleOfficialRecruitment() {
         }
 
         if (bestPed) {
-            int groupId = player->m_pPlayerData->m_nPlayerGroup;
-            bool canJoin = true;
+         char msg[128];
+         CPedGroup *curGroup = CPedGroups::GetPedsGroup(bestPed);
+         int respect = static_cast<int>(CStats::GetStatValue(64));
+         wsprintfA(msg, "Type:%d Cre:%d Grp:%d Resp:%d",
+                   (int)bestPed->m_nPedType,
+                   (int)bestPed->m_nCreatedBy,
+                   curGroup ? 1 : 0,
+                   respect);
+         CHud::SetHelpMessage(msg, true, false, false);
 
-            if (groupId >= 0 && groupId < 8 && CPedGroups::ms_activeGroups[groupId]) {
-                CPedGroup &playerGroup = CPedGroups::ms_groups[groupId];
-                if (playerGroup.m_groupMembership.IsMember(bestPed) ||
-                    playerGroup.m_groupMembership.CountMembers() >= 7) {
-                    canJoin = false;
-                }
-            }
+         int groupId = player->m_pPlayerData->m_nPlayerGroup;
+         bool canJoin = true;
 
-            if (canJoin) {
-                bestPed->m_nCreatedBy = 1;
-                bestPed->m_nPedType = PED_TYPE_GANG2;
-                // Llama a la funcion oficial de Rockstar (0x60C840) sin usar trucos ni dar 9mm
-                player->MakeThisPedJoinOurGroup(bestPed);
-            }
-        }
+         if (groupId >= 0 && groupId < 8 && CPedGroups::ms_activeGroups[groupId]) {
+             CPedGroup &playerGroup = CPedGroups::ms_groups[groupId];
+             if (playerGroup.m_groupMembership.IsMember(bestPed) ||
+                 playerGroup.m_groupMembership.CountMembers() >= 7) {
+                 canJoin = false;
+             }
+         }
+
+         if (canJoin) {
+             bestPed->m_nCreatedBy = 1;
+             bestPed->m_nPedType = PED_TYPE_GANG2;
+             player->MakeThisPedJoinOurGroup(bestPed);
+         }
+     } else {
+         CHud::SetHelpMessage("No detecto homie en la mira.", true, false, false);
+     }
     } else if (!isGDown) {
         gKeyGDown = false;
     }
