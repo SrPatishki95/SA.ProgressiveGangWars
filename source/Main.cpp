@@ -80,10 +80,10 @@ static void HandleNativeRecruitHelper() {
     }
 
     if (aimingAtGrove) {
-        if (!CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG]) {
-            CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG] = true;
-            gWeEnabledRecruitCheat = true;
-        }
+        //if (!CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG]) {
+            //CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG] = true;
+            //gWeEnabledRecruitCheat = true;
+        //}
     } else {
         if (gWeEnabledRecruitCheat) {
             CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG] = false;
@@ -113,24 +113,22 @@ static void HandleHomiesGearAndTactics() {
         CPed *homie = CPools::ms_pPedPool->GetAt(i);
         if (!IsGroveStreetHomie(homie)) continue;
 
-        // 1. FORZAR AK-47 (30) cuando estan a pie
-        if (!homie->bInVehicle) {
-            CWeapon *curWep = homie->GetWeapon();
-            int curWepId = curWep ? static_cast<int>(curWep->m_eWeaponType) : 0;
+      // 1. FORZAR AK-47 (30) cuando estan a pie
+     if (!homie->bInVehicle) {
+         CWeapon *curWep = homie->GetWeapon();
+         int curWepId = curWep ? static_cast<int>(curWep->m_eWeaponType) : 0;
 
-            if (curWepId != 30) {
-                if (curWepId == 22) {
-                    homie->ClearWeapon(static_cast<eWeaponType>(22));
-                }
-                eWeaponType ak47 = static_cast<eWeaponType>(30);
-                homie->GiveWeapon(ak47, 500, false);
-                homie->SetCurrentWeapon(ak47);
+         if (curWepId != 30) {
+             homie->ClearWeapons();
+             eWeaponType ak47 = static_cast<eWeaponType>(30);
+             homie->GiveWeapon(ak47, 500, false);
+             homie->SetCurrentWeapon(ak47);
 
-                if (homie->m_pIntelligence && homie->m_pIntelligence->GetTaskUseGun()) {
-                    homie->m_pIntelligence->ClearTasks(true, false);
-                }
-            }
-        }
+             if (homie->m_pIntelligence) {
+                 homie->m_pIntelligence->ClearTasks(true, true);
+             }
+         }
+     }
 
         // 2. INMUNIDAD A ATROPELLOS + AGACHADO TACTICO (solo para los homies de tu escuadron)
         bool inSquad = groupActive && CPedGroups::ms_groups[groupId].m_groupMembership.IsMember(homie);
