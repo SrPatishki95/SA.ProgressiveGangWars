@@ -70,41 +70,46 @@ static void HandleOfficialRecruitment() {
         }
 
         if (bestPed) {
-         char msg[128];
-         int inAnyGroup = 0;
-for (int g = 0; g < 8; ++g) {
-    if (CPedGroups::ms_activeGroups[g] && CPedGroups::ms_groups[g].m_groupMembership.IsMember(bestPed)) {
-        inAnyGroup = g + 1;
-        break;
-    }
-}
-int respect = static_cast<int>(CStats::GetStatValue(64));
-wsprintfA(msg, "Type:%d Cre:%d Grp:%d Resp:%d",
-          (int)bestPed->m_nPedType,
-          (int)bestPed->m_nCreatedBy,
-          inAnyGroup,
-          respect);
-         CHud::SetHelpMessage(msg, true, false, false);
+            int groupId = player->m_pPlayerData->m_nPlayerGroup;
+            int inAnyGroup = 0;
+            for (int g = 0; g < 8; ++g) {
+                if (CPedGroups::ms_activeGroups[g] && CPedGroups::ms_groups[g].m_groupMembership.IsMember(bestPed)) {
+                    inAnyGroup = g + 1;
+                    break;
+                }
+            }
 
-         int groupId = player->m_pPlayerData->m_nPlayerGroup;
-         bool canJoin = true;
+            char msg[128];
+            int respect68 = static_cast<int>(CStats::GetStatValue(68));
+            wsprintfA(msg, "Type:%d Grp:%d MyGrp:%d R68:%d",
+                      (int)bestPed->m_nPedType,
+                      inAnyGroup,
+                      groupId,
+                      respect68);
+            CHud::SetHelpMessage(msg, true, false, false);
 
-         if (groupId >= 0 && groupId < 8 && CPedGroups::ms_activeGroups[groupId]) {
-             CPedGroup &playerGroup = CPedGroups::ms_groups[groupId];
-             if (playerGroup.m_groupMembership.IsMember(bestPed) ||
-                 playerGroup.m_groupMembership.CountMembers() >= 7) {
-                 canJoin = false;
-             }
-         }
+            // Si el homie ya estaba metido en otro grupo distinto al tuyo, lo liberamos
+            if (inAnyGroup > 0 && (inAnyGroup - 1) != groupId) {
+                CPedGroups::RemoveGroup(inAnyGroup - 1);
+            }
 
-         if (canJoin) {
-             bestPed->m_nCreatedBy = 1;
-             bestPed->m_nPedType = PED_TYPE_GANG2;
-             player->MakeThisPedJoinOurGroup(bestPed);
-         }
-     } else {
-         CHud::SetHelpMessage("No detecto homie en la mira.", true, false, false);
-     }
+            bool canJoin = true;
+            if (groupId >= 0 && groupId < 8 && CPedGroups::ms_activeGroups[groupId]) {
+                CPedGroup &playerGroup = CPedGroups::ms_groups[groupId];
+                if (playerGroup.m_groupMembership.IsMember(bestPed) ||
+                    playerGroup.m_groupMembership.CountMembers() >= 7) {
+                    canJoin = false;
+                }
+            }
+
+            if (canJoin) {
+                bestPed->m_nCreatedBy = 1;
+                bestPed->m_nPedType = PED_TYPE_GANG2;
+                player->MakeThisPedJoinOurGroup(bestPed);
+            }
+        } else {
+            CHud::SetHelpMessage("No detecto homie en la mira.", true, false, false);
+        }
     } else if (!isGDown) {
         gKeyGDown = false;
     }
