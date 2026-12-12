@@ -71,13 +71,19 @@ static void HandleOfficialRecruitment() {
 
         if (bestPed) {
          char msg[128];
-         CPedGroup *curGroup = CPedGroups::GetPedsGroup(bestPed);
-         int respect = static_cast<int>(CStats::GetStatValue(64));
-         wsprintfA(msg, "Type:%d Cre:%d Grp:%d Resp:%d",
-                   (int)bestPed->m_nPedType,
-                   (int)bestPed->m_nCreatedBy,
-                   curGroup ? 1 : 0,
-                   respect);
+         int inAnyGroup = 0;
+for (int g = 0; g < 8; ++g) {
+    if (CPedGroups::ms_activeGroups[g] && CPedGroups::ms_groups[g].m_groupMembership.IsMember(bestPed)) {
+        inAnyGroup = g + 1;
+        break;
+    }
+}
+int respect = static_cast<int>(CStats::GetStatValue(64));
+wsprintfA(msg, "Type:%d Cre:%d Grp:%d Resp:%d",
+          (int)bestPed->m_nPedType,
+          (int)bestPed->m_nCreatedBy,
+          inAnyGroup,
+          respect);
          CHud::SetHelpMessage(msg, true, false, false);
 
          int groupId = player->m_pPlayerData->m_nPlayerGroup;
