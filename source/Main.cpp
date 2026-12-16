@@ -6,6 +6,7 @@
 #include "CMenuManager.h"
 #include "CTimer.h"
 #include "CCutsceneMgr.h"
+#include "CCheat.h"
 #include "CTheZones.h"
 #include "CZone.h"
 #include "CPools.h"
@@ -19,8 +20,8 @@
 using namespace plugin;
 
 static bool gWeForcedActive = false;
+static bool gWeEnabledRecruitCheat = false;
 static bool gF11Down = false;
-static bool gKeyGDown = false;
 static bool gAkAssetsLoaded = false;
 
 static bool IsGroveStreetHomie(CPed *ped) {
@@ -34,18 +35,21 @@ static bool IsGroveStreetHomie(CPed *ped) {
     return (m == 105 || m == 106 || m == 107);
 }
 
-// Reclutamiento nativo oficial usando CPlayerPed::MakeThisPedJoinOurGroup (cero trucos!)
-static void HandleOfficialRecruitment() {
+// Activa temporalmente CHEAT_NO_ONE_CAN_STOP_US (reclutar con AK-47) SOLO mientras apuntas a un homie de verde
+static void HandleNativeRecruitHelper() {
     CPlayerPed *player = FindPlayerPed();
-    if (!player || !player->IsAlive() || !player->m_pPlayerData || !CPools::ms_pPedPool)
+    if (!player || !player->IsAlive()) {
+        if (gWeEnabledRecruitCheat) {
+            CCheat::m_aCheatsActive[CHEAT_NO_ONE_CAN_STOP_US] = false;
+            gWeEnabledRecruitCheat = false;
+        }
         return;
+    }
 
     bool isAiming = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
-    bool isGDown  = (GetAsyncKeyState('G') & 0x8000) != 0;
+    bool aimingAtGrove = false;
 
-    if (isAiming && isGDown && !gKeyGDown) {
-        gKeyGDown = true;
-
+    if (isAiming && CPools::ms_pPedPool) {
         CVector playerPos = player->GetPosition();
         float rot = player->GetHeading();
         float fwdX = -sinf(rot);
@@ -56,7 +60,7 @@ static void HandleOfficialRecruitment() {
 
         for (int i = 0; i < CPools::ms_pPedPool->m_nSize; ++i) {
             CPed *ped = CPools::ms_pPedPool->GetAt(i);
-            if (!IsGroveStreetHomie(ped)) continue;
+            if (!ped || !ped->IsAlive() || ped->IsPlayer()) continue;
 
             CVector diff = ped->GetPosition() - playerPos;
             float dist = diff.Magnitude();
@@ -69,59 +73,32 @@ static void HandleOfficialRecruitment() {
             }
         }
 
-        if (bestPed) {
-            int groupId = player->m_pPlayerData->m_nPlayerGroup;
-            int inAnyGroup = 0;
-            for (int g = 0; g < 8; ++g) {
-                if (CPedGroups::ms_activeGroups[g] && CPedGroups::ms_groups[g].m_groupMembership.IsMember(bestPed)) {
-                    inAnyGroup = g + 1;
-                    break;
-                }
-            }
-
-            char msg[128];
-            int respect68 = static_cast<int>(CStats::GetStatValue(68));
-            wsprintfA(msg, "Type:%d Grp:%d MyGrp:%d R68:%d",
-                      (int)bestPed->m_nPedType,
-                      inAnyGroup,
-                      groupId,
-                      respect68);
-            CHud::SetHelpMessage(msg, true, false, false);
-
-            // Si el homie ya estaba metido en otro grupo distinto al tuyo, lo liberamos
-            if (inAnyGroup > 0 && (inAnyGroup - 1) != groupId) {
-                CPedGroups::RemoveGroup(inAnyGroup - 1);
-            }
-
-            bool canJoin = true;
-            if (groupId >= 0 && groupId < 8 && CPedGroups::ms_activeGroups[groupId]) {
-                CPedGroup &playerGroup = CPedGroups::ms_groups[groupId];
-                if (playerGroup.m_groupMembership.IsMember(bestPed) ||
-                    playerGroup.m_groupMembership.CountMembers() >= 7) {
-                    canJoin = false;
-                }
-            }
-
-            if (canJoin) {
-                bestPed->m_nCreatedBy = 1;
-                bestPed->m_nPedType = PED_TYPE_GANG2;
-                player->MakeThisPedJoinOurGroup(bestPed);
-            }
-        } else {
-            CHud::SetHelpMessage("No detecto homie en la mira.", true, false, false);
+        if (bestPed && IsGroveStreetHomie(bestPed)) {
+            aimingAtGrove = true;
+            bestPed->m_nCreatedBy = 1;
+            bestPed->m_nPedType = PED_TYPE_GANG2;
         }
-    } else if (!isGDown) {
-        gKeyGDown = false;
+    }
+
+    if (aimingAtGrove) {
+        if (!CCheat::m_aCheatsActive[CHEAT_NO_ONE_CAN_STOP_US]) {
+            CCheat::m_aCheatsActive[CHEAT_NO_ONE_CAN_STOP_US] = true;
+            gWeEnabledRecruitCheat = true;
+        }
+    } else {
+        if (gWeEnabledRecruitCheat) {
+            CCheat::m_aCheatsActive[CHEAT_NO_ONE_CAN_STOP_US] = false;
+            gWeEnabledRecruitCheat = false;
+        }
     }
 }
 
-// Carga rifle.ifp + AK-47, equipa a Grove y activa agachado + anti-atropellos
+// Carga rifle.ifp + AK-47, equipa a Grove, protege contra atropellos y los agacha en combate
 static void HandleHomiesGearAndTactics() {
     CPlayerPed *player = FindPlayerPed();
     if (!player || !player->IsAlive() || !player->m_pPlayerData || !CPools::ms_pPedPool)
         return;
 
-    // Cargar el modelo 3D de la AK-47 (355) y sus animaciones de dos manos (rifle.ifp)
     if (!gAkAssetsLoaded) {
         CStreaming::RequestModel(355, 2);
         int rifleAnimBlock = CAnimManager::GetAnimationBlockIndex("rifle");
@@ -141,7 +118,7 @@ static void HandleHomiesGearAndTactics() {
         CPed *homie = CPools::ms_pPedPool->GetAt(i);
         if (!IsGroveStreetHomie(homie)) continue;
 
-        // 1. FORZAR AK-47 (30) con limpieza total de armas viejas y tareas secundarias
+        // 1. FORZAR AK-47 (30) limpiando armas viejas y tareas secundarias
         if (!homie->bInVehicle) {
             CWeapon *curWep = homie->GetWeapon();
             int curWepId = curWep ? static_cast<int>(curWep->m_eWeaponType) : 0;
@@ -238,6 +215,10 @@ public:
 
         Events::gameProcessEvent += [] {
             if (FrontEndMenuManager.m_bMenuActive || CTimer::m_UserPause || CCutsceneMgr::ms_running) {
+                if (gWeEnabledRecruitCheat) {
+                    CCheat::m_aCheatsActive[CHEAT_NO_ONE_CAN_STOP_US] = false;
+                    gWeEnabledRecruitCheat = false;
+                }
                 return;
             }
 
@@ -245,6 +226,10 @@ public:
                 if (gWeForcedActive) {
                     CGangWars::bGangWarsActive = false;
                     gWeForcedActive = false;
+                }
+                if (gWeEnabledRecruitCheat) {
+                    CCheat::m_aCheatsActive[CHEAT_NO_ONE_CAN_STOP_US] = false;
+                    gWeEnabledRecruitCheat = false;
                 }
                 return;
             }
@@ -274,13 +259,8 @@ public:
                 }
             }
 
-            // 2. FRENAR ATAQUES ALEATORIOS LEJANOS
-            if (static_cast<int>(CGangWars::State) == 0) {
-                CGangWars::TimeTillNextAttack = 60000.0f;
-            }
-
-            // 3. RECLUTAMIENTO OFICIAL, AK-47 + ANIMACIONES + ANTI-ATROPELLOS + AGACHADO + F11
-            HandleOfficialRecruitment();
+            // 2. ESCUADRON TACTICO, RECLUTAMIENTO Y F11
+            HandleNativeRecruitHelper();
             HandleHomiesGearAndTactics();
             HandleQuickClaimHotkey();
         };
