@@ -1,5 +1,6 @@
 #include "plugin.h"
 #include "CGangWars.h"
+#include "CGangs.h"
 #include "CGame.h"
 #include "CStats.h"
 #include "CTheScripts.h"
@@ -93,8 +94,8 @@ static void HandleNativeRecruitHelper() {
     }
 }
 
-// Carga rifle.ifp + AK-47, equipa a Grove, protege contra atropellos y los agacha en combate
-static void HandleHomiesGearAndTactics() {
+// Solo proteccion contra atropellos y agachado tactico (sin manosear armas despues de nacer)
+static void HandleHomiesTactics() {
     CPlayerPed *player = FindPlayerPed();
     if (!player || !player->IsAlive() || !player->m_pPlayerData || !CPools::ms_pPedPool)
         return;
@@ -118,24 +119,6 @@ static void HandleHomiesGearAndTactics() {
         CPed *homie = CPools::ms_pPedPool->GetAt(i);
         if (!IsGroveStreetHomie(homie)) continue;
 
-        // 1. FORZAR AK-47 (30) limpiando armas viejas y tareas secundarias
-        if (!homie->bInVehicle) {
-            CWeapon *curWep = homie->GetWeapon();
-            int curWepId = curWep ? static_cast<int>(curWep->m_eWeaponType) : 0;
-
-            if (curWepId != 30) {
-                homie->ClearWeapons();
-                eWeaponType ak47 = static_cast<eWeaponType>(30);
-                homie->GiveWeapon(ak47, 500, false);
-                homie->SetCurrentWeapon(ak47);
-
-                if (homie->m_pIntelligence) {
-                    homie->m_pIntelligence->ClearTasks(true, true);
-                }
-            }
-        }
-
-        // 2. INMUNIDAD A ATROPELLOS + AGACHADO TACTICO (solo en tu escuadron)
         bool inSquad = groupActive && CPedGroups::ms_groups[groupId].m_groupMembership.IsMember(homie);
         homie->bCollisionProof = inSquad;
 
@@ -259,9 +242,12 @@ public:
                 }
             }
 
-            // 2. ESCUADRON TACTICO, RECLUTAMIENTO Y F11
+            // 2. INSTRUIR AL JUEGO A SPAWNEAR A GROVE STREET DE FABRICA CON AK-47 (30)
+            CGangs::SetGangWeapons(1, 30, 30, 30);
+
+            // 3. RECLUTAMIENTO NATIVO, TACTICAS (AGACHADO + ANTI-ATROPELLOS) Y F11
             HandleNativeRecruitHelper();
-            HandleHomiesGearAndTactics();
+            HandleHomiesTactics();
             HandleQuickClaimHotkey();
         };
     }
