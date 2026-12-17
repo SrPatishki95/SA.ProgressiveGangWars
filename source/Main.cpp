@@ -1,6 +1,5 @@
 #include "plugin.h"
 #include "CGangWars.h"
-#include "CGangs.h"
 #include "CGame.h"
 #include "CStats.h"
 #include "CTheScripts.h"
@@ -12,8 +11,6 @@
 #include "CZone.h"
 #include "CPools.h"
 #include "CPedGroups.h"
-#include "CStreaming.h"
-#include "CAnimManager.h"
 #include "CHud.h"
 #include <cmath>
 #include <windows.h>
@@ -23,7 +20,6 @@ using namespace plugin;
 static bool gWeForcedActive = false;
 static bool gWeEnabledRecruitCheat = false;
 static bool gF11Down = false;
-static bool gAkAssetsLoaded = false;
 
 static bool IsGroveStreetHomie(CPed *ped) {
     if (!ped || !ped->IsAlive() || ped->IsPlayer())
@@ -36,12 +32,12 @@ static bool IsGroveStreetHomie(CPed *ped) {
     return (m == 105 || m == 106 || m == 107);
 }
 
-// Activa temporalmente CHEAT_NO_ONE_CAN_STOP_US (reclutar con AK-47) SOLO mientras apuntas a un homie de verde
+// Destraba reclutamiento nativo (9mm normal que nunca se traba) al apuntar a Grove
 static void HandleNativeRecruitHelper() {
     CPlayerPed *player = FindPlayerPed();
     if (!player || !player->IsAlive()) {
         if (gWeEnabledRecruitCheat) {
-            CCheat::m_aCheatsActive[CHEAT_NO_ONE_CAN_STOP_US] = false;
+            CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG] = false;
             gWeEnabledRecruitCheat = false;
         }
         return;
@@ -82,38 +78,26 @@ static void HandleNativeRecruitHelper() {
     }
 
     if (aimingAtGrove) {
-        if (!CCheat::m_aCheatsActive[CHEAT_NO_ONE_CAN_STOP_US]) {
-            CCheat::m_aCheatsActive[CHEAT_NO_ONE_CAN_STOP_US] = true;
+        if (!CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG]) {
+            CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG] = true;
             gWeEnabledRecruitCheat = true;
         }
     } else {
         if (gWeEnabledRecruitCheat) {
-            CCheat::m_aCheatsActive[CHEAT_NO_ONE_CAN_STOP_US] = false;
+            CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG] = false;
             gWeEnabledRecruitCheat = false;
         }
     }
 }
 
-// Solo proteccion contra atropellos y agachado tactico (sin manosear armas despues de nacer)
-static void HandleHomiesTactics() {
+// Solo proteccion contra atropellos de autos locos para tu escuadron
+static void HandleSquadCarImmunity() {
     CPlayerPed *player = FindPlayerPed();
     if (!player || !player->IsAlive() || !player->m_pPlayerData || !CPools::ms_pPedPool)
         return;
 
-    if (!gAkAssetsLoaded) {
-        CStreaming::RequestModel(355, 2);
-        int rifleAnimBlock = CAnimManager::GetAnimationBlockIndex("rifle");
-        if (rifleAnimBlock >= 0) {
-            CStreaming::RequestModel(rifleAnimBlock + 25575, 2);
-        }
-        CStreaming::LoadAllRequestedModels(false);
-        gAkAssetsLoaded = true;
-    }
-
     int groupId = player->m_pPlayerData->m_nPlayerGroup;
     bool groupActive = (groupId >= 0 && groupId < 8 && CPedGroups::ms_activeGroups[groupId]);
-    CVector playerPos = player->GetPosition();
-    bool playerInCar = player->bInVehicle;
 
     for (int i = 0; i < CPools::ms_pPedPool->m_nSize; ++i) {
         CPed *homie = CPools::ms_pPedPool->GetAt(i);
@@ -121,29 +105,6 @@ static void HandleHomiesTactics() {
 
         bool inSquad = groupActive && CPedGroups::ms_groups[groupId].m_groupMembership.IsMember(homie);
         homie->bCollisionProof = inSquad;
-
-        if (inSquad && !homie->bInVehicle && homie->m_pIntelligence) {
-            CVector homiePos = homie->GetPosition();
-            float dxP = homiePos.x - playerPos.x;
-            float dyP = homiePos.y - playerPos.y;
-            float distToPlayerSq = dxP * dxP + dyP * dyP;
-
-            homie->bNotAllowedToDuck = false;
-            homie->bCrouchWhenShooting = true;
-
-            bool isFightingWithGun = (homie->bFiringWeapon || homie->bIsAimingGun || homie->m_pIntelligence->GetTaskUseGun() != nullptr);
-            bool shouldStandUp = playerInCar || distToPlayerSq > (18.0f * 18.0f);
-
-            if (shouldStandUp) {
-                if (homie->bIsDucking) {
-                    homie->m_pIntelligence->ClearTaskDuckSecondary();
-                }
-            } else if (isFightingWithGun) {
-                if (!homie->bIsDucking) {
-                    homie->m_pIntelligence->SetTaskDuckSecondary(2500);
-                }
-            }
-        }
     }
 }
 
@@ -192,14 +153,10 @@ static void HandleQuickClaimHotkey() {
 class ProgressiveGangWarsPlugin {
 public:
     ProgressiveGangWarsPlugin() {
-        Events::initGameEvent += [] {
-            gAkAssetsLoaded = false;
-        };
-
         Events::gameProcessEvent += [] {
             if (FrontEndMenuManager.m_bMenuActive || CTimer::m_UserPause || CCutsceneMgr::ms_running) {
                 if (gWeEnabledRecruitCheat) {
-                    CCheat::m_aCheatsActive[CHEAT_NO_ONE_CAN_STOP_US] = false;
+                    CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG] = false;
                     gWeEnabledRecruitCheat = false;
                 }
                 return;
@@ -211,7 +168,7 @@ public:
                     gWeForcedActive = false;
                 }
                 if (gWeEnabledRecruitCheat) {
-                    CCheat::m_aCheatsActive[CHEAT_NO_ONE_CAN_STOP_US] = false;
+                    CCheat::m_aCheatsActive[CHEAT_WANNA_BE_IN_MY_GANG] = false;
                     gWeEnabledRecruitCheat = false;
                 }
                 return;
@@ -242,12 +199,9 @@ public:
                 }
             }
 
-            // 2. INSTRUIR AL JUEGO A SPAWNEAR A GROVE STREET DE FABRICA CON AK-47 (30)
-            CGangs::SetGangWeapons(1, 30, 30, 30);
-
-            // 3. RECLUTAMIENTO NATIVO, TACTICAS (AGACHADO + ANTI-ATROPELLOS) Y F11
+            // 2. RECLUTAMIENTO, ANTI-ATROPELLOS Y F11
             HandleNativeRecruitHelper();
-            HandleHomiesTactics();
+            HandleSquadCarImmunity();
             HandleQuickClaimHotkey();
         };
     }
